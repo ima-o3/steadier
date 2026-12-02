@@ -32,6 +32,7 @@ export interface Milestone {
   deadline?: string;
 }
 export interface Action {
+  completedOn?: string;
   id: string;
   goalId: string;
   milestoneId?: string;
@@ -92,6 +93,8 @@ export interface Habit {
   daysPerWeek: number;
 }
 export interface State {
+  tutorialCompleted?: boolean;
+  firstGoalRequested?: boolean;
   checkins: Checkin[];
   goals: Goal[];
   milestones: Milestone[];

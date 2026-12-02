@@ -5,9 +5,17 @@ const memory = vi.hoisted(() => ({
   key: undefined as string | undefined,
   cipher: true,
 }));
+vi.mock("expo-file-system", () => ({
+  File: class {
+    get exists() {
+      return !!memory.db;
+    }
+  },
+}));
 vi.mock("expo-secure-store", () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
-  getItemAsync: async () => memory.key,
+  getItemAsync: async (name: string) =>
+    name === "steadier.database.key" ? memory.key : null,
   setItemAsync: async (_name: string, value: string) => {
     memory.key = value;
   },
@@ -18,10 +26,12 @@ vi.mock("expo-crypto", () => ({
 vi.mock("expo-sqlite", async () => {
   const { DatabaseSync } = await import("node:sqlite");
   return {
+    defaultDatabaseDirectory: "file:///db",
     openDatabaseAsync: async () => {
       memory.db ??= new DatabaseSync(":memory:");
       const db = memory.db;
       const adapter = {
+        closeAsync: async () => {},
         execAsync: async (sql: string) => db.exec(sql),
         getFirstAsync: async (sql: string) =>
           sql === "PRAGMA cipher_version"
@@ -60,7 +70,14 @@ beforeEach(() => {
 });
 it("retains personal steadiness targets after reopening encrypted store adapter", async () => {
   const original = await openStore();
-  await saveState({ ...original, preferences: { ...original.preferences, sleepTargetHours: 8, screenTargetMinutes: 300 } });
+  await saveState({
+    ...original,
+    preferences: {
+      ...original.preferences,
+      sleepTargetHours: 8,
+      screenTargetMinutes: 300,
+    },
+  });
   const reopened = await openStore();
   expect(reopened.preferences.sleepTargetHours).toBe(8);
   expect(reopened.preferences.screenTargetMinutes).toBe(300);
@@ -352,4 +369,27 @@ it("routine deletion cleans relational logs but preserves completed plan history
     { ...item, id: "completed-h", completed: true },
   ]);
   expect(restored.revisions).toEqual(old.revisions);
+});
+it("preserves tutorial completion and personal records across reopen", async () => {
+  const state = await openStore();
+  await saveState({
+    ...state,
+    tutorialCompleted: true,
+    onboarded: true,
+    goals: [goal],
+  });
+  const reopened = await openStore();
+  expect(reopened.tutorialCompleted).toBe(true);
+  expect(reopened.onboarded).toBe(true);
+  expect(reopened.goals).toEqual([goal]);
+});
+import { completeTutorial, needsWelcome } from "../features/onboarding/flow";
+it("shows welcome only for empty first-run state and replay preserves goals", () => {
+  expect(needsWelcome(defaultState)).toBe(true);
+  expect(needsWelcome({ ...defaultState, goals: [goal] })).toBe(false);
+  const old = { ...defaultState, goals: [goal], onboarded: true };
+  const next = completeTutorial(old);
+  expect(next.goals).toBe(old.goals);
+  expect(next.firstGoalRequested).toBe(true);
+  expect(needsWelcome(next)).toBe(false);
 });
